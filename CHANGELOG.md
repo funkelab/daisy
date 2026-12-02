@@ -65,6 +65,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **GPU memory and utilisation per block.** With `resource_tracking=True`,
+  `BlockStats.gpu_mem_bytes` is the worker process's peak GPU memory while
+  the block ran and `gpu_util_pct` the mean utilisation of the devices it
+  is on, sampled from NVML inside the worker (every 100 ms, plus one reading
+  as the block finishes). The two slots were reserved and always read 0 and
+  NaN; the tracking store's layout is unchanged. They still read 0 and NaN
+  when nothing was measured: no NVML, no GPU, or a process that NVML lists
+  on no device (including a worker in its own pid namespace). The task
+  report gains `blocks.gpu_mem` and `blocks.gpu_util`, over the blocks that
+  had a reading, and the Resource Utilization panel prints them when there
+  are any. NVML is loaded at run time and is not a dependency (#108).
+
 - **Per-worker time tracking and the run report.** Every run now produces
   a `daisy.RunReport` (`Server.last_report`, and `daisy_run_report` on the
   `KeyboardInterrupt` / abandonment error) with one `TaskReport` per task,

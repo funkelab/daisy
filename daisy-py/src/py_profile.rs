@@ -120,3 +120,26 @@ pub fn _measure_now() -> PyBlockStats {
         inner: BlockProfiler::start().finish(),
     }
 }
+
+/// A reader that always reports the same figures for this process.
+struct FixedGpu(daisy_core::gpu_sampler::GpuSample);
+
+impl daisy_core::gpu_sampler::GpuReader for FixedGpu {
+    fn sample(&mut self, _pid: u32) -> Option<daisy_core::gpu_sampler::GpuSample> {
+        Some(self.0)
+    }
+}
+
+/// Substitute the NVML reader of this process, for tests: every reading
+/// reports `mem_bytes` and `util_pct`. `None` restores NVML. Worker
+/// subprocesses are separate processes and are not affected.
+#[pyfunction]
+#[pyo3(signature = (mem_bytes=None, util_pct=f32::NAN))]
+pub fn _set_gpu_reading(mem_bytes: Option<u64>, util_pct: f32) {
+    daisy_core::gpu_sampler::set_reader(mem_bytes.map(|mem_bytes| {
+        Box::new(FixedGpu(daisy_core::gpu_sampler::GpuSample {
+            mem_bytes,
+            util_pct,
+        })) as Box<dyn daisy_core::gpu_sampler::GpuReader>
+    }));
+}

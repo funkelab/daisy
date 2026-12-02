@@ -61,8 +61,64 @@ def test_profile_block_attaches_measurements():
     assert stats is not None
     assert stats.wall_seconds > 0
     assert stats.cpu_seconds >= 0
-    # Reserved until NVML lands — must not be fabricated as 0.0.
+    # This process holds nothing on a GPU, so with or without NVML there
+    # is no reading — which must not be fabricated as 0.0.
     assert stats.gpu_util_pct != stats.gpu_util_pct  # NaN
+    assert stats.gpu_mem_bytes == 0
+
+
+@pytest.fixture
+def gpu_reading():
+    """Substitute the NVML reader of this process with fixed figures."""
+    from daisy import _daisy
+
+    def set_reading(mem_bytes, util_pct):
+        _daisy._set_gpu_reading(mem_bytes, util_pct)
+
+    yield set_reading
+    _daisy._set_gpu_reading(None)
+
+
+def test_profile_block_records_the_gpu_reading(gpu_reading):
+    gpu_reading(3 << 30, 40.0)
+    block = daisy.Block(
+        daisy.Roi([0], [40]), daisy.Roi([0], [10]), daisy.Roi([0], [10])
+    )
+    with daisy.profile_block(block):
+        _busy(block)
+    assert block.stats.gpu_mem_bytes == 3 << 30
+    assert block.stats.gpu_util_pct == 40.0
+
+
+def test_gpu_reading_reaches_the_store_and_the_report(tmp_path, gpu_reading):
+    """Serial mode runs the blocks in this process, where the substituted
+    reader lives; the path from there on is the one every worker uses."""
+    gpu_reading(5 << 30, 80.0)
+    task = _task("gpu", tmp_path)
+    assert daisy.run_blockwise([task], multiprocessing=False, progress=False)
+
+    report = task.report()
+    assert report.blocks.gpu_mem.n == 4
+    assert report.blocks.gpu_mem.max == 5 << 30
+    assert report.blocks.gpu_util.mean == 80.0
+    assert "gpu mem" in report.render()
+    assert all(r.gpu_mem_bytes == 5 << 30 for r in report.block_records())
+
+
+def test_blocks_without_a_gpu_reading_report_no_gpu_figures(tmp_path):
+    """Workers that never touch a GPU (or have no NVML) run unchanged and
+    leave the GPU statistics empty rather than zero."""
+    task = _task("nogpu", tmp_path)
+    server = daisy.Server()
+    states = server.run_blockwise([task], progress=False)
+
+    assert states["nogpu"].completed_count == 4
+    s = _summary(server, "nogpu")
+    assert s.has_stats
+    assert not s.gpu_mem and not s.gpu_util
+    report = task.report()
+    assert "gpu mem" not in report.render()
+    assert all(r.gpu_mem_bytes == 0 for r in report.block_records())
 
 
 def test_profile_block_keeps_the_innermost_measurement():

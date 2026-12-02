@@ -21,3 +21,6 @@ sha2 = "0.10"
 libc = "0.2"
 socket2 = "0.6"
 petgraph = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nvml-wrapper = "0.13"

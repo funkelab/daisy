@@ -15,8 +15,8 @@
 //!   peak_rss_bytes/    uint64    |  only when resource tracking is on
 //!   io_read_bytes/     uint64    |
 //!   io_write_bytes/    uint64    |
-//!   gpu_util_pct/      float32   |  reserved (NaN)
-//!   gpu_mem_bytes/     uint64    |  reserved (0)
+//!   gpu_util_pct/      float32   |  NaN when not measured
+//!   gpu_mem_bytes/     uint64    |  0 when not measured
 //!   worker_id/         uint32    |  worker that completed the block (u32::MAX = none)
 //!   sent_at/           float64   |  dispatch time, seconds since the UNIX epoch
 //!   returned_at/       float64  /   return time, seconds since the UNIX epoch
@@ -319,6 +319,10 @@ pub struct TaskSummary {
     pub peak_rss: Welford,
     pub io_read: Welford,
     pub io_write: Welford,
+    /// Peak GPU memory in bytes, per block that had a GPU reading.
+    pub gpu_mem: Welford,
+    /// Mean GPU utilisation in percent, per block that had one.
+    pub gpu_util: Welford,
     /// Per-block wall time in milliseconds against completion order.
     pub wall_trend: Trend,
 }
@@ -661,6 +665,15 @@ impl TaskTracking {
         s.peak_rss.push(stats.peak_rss_bytes as f64);
         s.io_read.push(stats.io_read_bytes as f64);
         s.io_write.push(stats.io_write_bytes as f64);
+        // Blocks without a reading stay out, so the mean is over blocks
+        // that used the GPU and an empty stat means "never measured".
+        let gpu_measured = stats.gpu_mem_bytes > 0 || !stats.gpu_util_pct.is_nan();
+        if gpu_measured {
+            s.gpu_mem.push(stats.gpu_mem_bytes as f64);
+        }
+        if !stats.gpu_util_pct.is_nan() {
+            s.gpu_util.push(f64::from(stats.gpu_util_pct));
+        }
         s.wall_trend.push(stats.wall_seconds * 1000.0);
     }
 
@@ -1169,6 +1182,47 @@ mod tests {
         assert_eq!(m2.failure_count(&b), 2);
         // Aggregates are per-run, so a fresh open starts at zero.
         assert_eq!(m2.summary().failures_recorded, 0);
+    }
+
+    #[test]
+    fn gpu_figures_round_trip_and_fold_only_measured_blocks() {
+        let dir = tempdir();
+        let total = make_roi(&[0], &[100]);
+        let block_shape = make_roi(&[0], &[10]);
+        let mut m = open(&dir, &total, &block_shape, true);
+
+        let stats = |gpu_mem_bytes, gpu_util_pct| BlockStats {
+            wall_seconds: 0.5,
+            gpu_mem_bytes,
+            gpu_util_pct,
+            ..BlockStats::default()
+        };
+        let mut small = block_at(&total, &[0], &[10]);
+        small.stats = Some(stats(2 << 30, 25.0));
+        let mut large = block_at(&total, &[10], &[10]);
+        large.stats = Some(stats(6 << 30, 75.0));
+        let mut unmeasured = block_at(&total, &[20], &[10]);
+        unmeasured.stats = Some(stats(0, f32::NAN));
+        for b in [&small, &large, &unmeasured] {
+            m.record(b, None);
+        }
+
+        // The unmeasured block counts as a block, not as a GPU sample.
+        let summary = m.summary();
+        assert_eq!(summary.wall.n(), 3);
+        assert_eq!(summary.gpu_mem.n(), 2);
+        assert_eq!(summary.gpu_mem.max(), (6u64 << 30) as f64);
+        assert_eq!(summary.gpu_util.n(), 2);
+        assert_eq!(summary.gpu_util.mean(), 50.0);
+
+        drop(m);
+        let m2 = open(&dir, &total, &block_shape, true);
+        let back = m2.stats_of(&large).expect("stats array present");
+        assert_eq!(back.gpu_mem_bytes, 6 << 30);
+        assert_eq!(back.gpu_util_pct, 75.0);
+        let back = m2.stats_of(&unmeasured).expect("stats array present");
+        assert_eq!(back.gpu_mem_bytes, 0);
+        assert!(back.gpu_util_pct.is_nan());
     }
 
     #[test]

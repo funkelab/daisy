@@ -59,6 +59,7 @@ fn _daisy(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_profile::profile_block, m)?)?;
     m.add_function(wrap_pyfunction!(py_profile::measure_block_stats, m)?)?;
     m.add_function(wrap_pyfunction!(py_profile::_measure_now, m)?)?;
+    m.add_function(wrap_pyfunction!(py_profile::_set_gpu_reading, m)?)?;
     m.add_function(wrap_pyfunction!(py_task::set_done_marker_basedir, m)?)?;
     m.add_function(wrap_pyfunction!(py_task::get_done_marker_basedir, m)?)?;
     m.add_function(wrap_pyfunction!(py_server::_run_serial, m)?)?;
