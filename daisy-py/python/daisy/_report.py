@@ -188,6 +188,12 @@ class BlockSummary:
     peak_rss: Stat = field(default_factory=Stat)
     io_read: Stat = field(default_factory=Stat)
     io_write: Stat = field(default_factory=Stat)
+    #: peak GPU memory of the worker process in bytes, per block; only
+    #: blocks with a GPU reading are samples, so it is empty when no block
+    #: used a GPU (or NVML was not available to the worker)
+    gpu_mem: Stat = field(default_factory=Stat)
+    #: mean utilisation, in percent, of the devices the worker was on
+    gpu_util: Stat = field(default_factory=Stat)
     overhead: Stat = field(default_factory=Stat)
     trend_slope_ms: float = 0.0
 
@@ -205,6 +211,8 @@ class BlockSummary:
             peak_rss=Stat.from_dict(d.get("peak_rss")),
             io_read=Stat.from_dict(d.get("io_read")),
             io_write=Stat.from_dict(d.get("io_write")),
+            gpu_mem=Stat.from_dict(d.get("gpu_mem")),
+            gpu_util=Stat.from_dict(d.get("gpu_util")),
             overhead=Stat.from_dict(d.get("overhead")),
             trend_slope_ms=float(d.get("trend_slope_ms", 0.0)),
         )
@@ -221,6 +229,8 @@ class BlockSummary:
             "peak_rss": self.peak_rss.to_dict(),
             "io_read": self.io_read.to_dict(),
             "io_write": self.io_write.to_dict(),
+            "gpu_mem": self.gpu_mem.to_dict(),
+            "gpu_util": self.gpu_util.to_dict(),
             "overhead": self.overhead.to_dict(),
             "trend_slope_ms": self.trend_slope_ms,
         }
@@ -341,6 +351,12 @@ class BlockRecord:
     @property
     def peak_rss_bytes(self) -> int | None:
         return None if self.stats is None else self.stats.peak_rss_bytes
+
+    @property
+    def gpu_mem_bytes(self) -> int | None:
+        """Peak GPU memory of the worker process while the block ran; 0
+        when it had no GPU reading."""
+        return None if self.stats is None else self.stats.gpu_mem_bytes
 
     @property
     def round_trip(self) -> float | None:
@@ -497,6 +513,14 @@ class TaskReport:
                 second += f"   overhead {b.overhead.format()}"
             second += f"   trend ∠ {b.trend_slope_ms:+.4f} ms/block"
             lines.append(second)
+            if b.gpu_mem:
+                gpu = (
+                    f"             gpu mem {b.gpu_mem.format('B')}"
+                    f"  (max {_format_bytes(b.gpu_mem.max)})"
+                )
+                if b.gpu_util:
+                    gpu += f"   util {b.gpu_util.mean:.0f} %"
+                lines.append(gpu)
         if b.failures:
             lines.append(f"             {b.failures} failed attempt(s)")
         if w.count:

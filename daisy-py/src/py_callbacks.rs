@@ -161,13 +161,17 @@ pub struct PyProcessBlock {
     /// Whether to measure each block. Mirrors the task's
     /// `resource_tracking`, so an unmeasured run costs nothing.
     resource_tracking: bool,
+    /// Whether the measurement includes the GPU. Mirrors the task's
+    /// `uses_gpu`.
+    uses_gpu: bool,
 }
 
 impl PyProcessBlock {
-    pub fn new(py_fn: Py<PyAny>, resource_tracking: bool) -> Self {
+    pub fn new(py_fn: Py<PyAny>, resource_tracking: bool, uses_gpu: bool) -> Self {
         Self {
             py_fn,
             resource_tracking,
+            uses_gpu,
         }
     }
 }
@@ -185,7 +189,7 @@ impl ProcessBlock for PyProcessBlock {
             // does before their own `profile_block` (if they add one).
             let profiler = self
                 .resource_tracking
-                .then(daisy_core::block_profile::BlockProfiler::start);
+                .then(|| daisy_core::block_profile::BlockProfiler::start_with(self.uses_gpu));
             let native = Py::new(py, PyBlock::from_core(block.clone()));
             let result: PyResult<Py<PyAny>> = native
                 .as_ref()
