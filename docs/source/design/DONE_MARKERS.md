@@ -25,8 +25,8 @@ element-per-block grid index, so they line up element-for-element:
 | `peak_rss_bytes` | uint64 | `resource_tracking` | process peak RSS while the block ran |
 | `io_read_bytes` | uint64 | `resource_tracking` | bytes read via syscalls |
 | `io_write_bytes` | uint64 | `resource_tracking` | bytes written via syscalls |
-| `gpu_util_pct` | float32 | `resource_tracking` | mean utilisation of the process's GPU devices while the block ran; NaN when not measured |
-| `gpu_mem_bytes` | uint64 | `resource_tracking` | process peak GPU memory while the block ran; 0 when not measured |
+| `gpu_util_pct` | float32 | `resource_tracking` | mean utilisation of the process's GPU devices while the block ran (`uses_gpu` tasks); NaN when not measured |
+| `gpu_mem_bytes` | uint64 | `resource_tracking` | process peak GPU memory while the block ran (`uses_gpu` tasks); 0 when not measured |
 | `worker_id` | uint32 | `resource_tracking` | worker that completed the block (`2**32-1` = none) |
 | `sent_at` | float64 | `resource_tracking` | dispatch time, seconds since the UNIX epoch (scheduler clock) |
 | `returned_at` | float64 | `resource_tracking` | return time, seconds since the UNIX epoch (scheduler clock) |

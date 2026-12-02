@@ -1,5 +1,8 @@
 //! GPU memory and utilisation of this process while a block runs.
 //!
+//! Opt-in per task (`Task::uses_gpu`): nothing here runs, and NVML is never
+//! opened, for a block measured without it.
+//!
 //! The CPU-side figures of a block are deltas or high-water marks the
 //! kernel keeps for us. The GPU has neither: NVML reports what a process
 //! holds *now*, so a peak needs a sampling loop. This module is that loop.
@@ -28,10 +31,11 @@
 //!   the readings. NVML reports utilisation per device, not per process:
 //!   another process on the same device raises the figure.
 //!
-//! A reading only exists when NVML lists this process on a device. No
-//! NVIDIA driver, no GPU, a process that never touched the GPU, and a
-//! process NVML cannot match all leave the reserved values: 0 bytes and
-//! NaN. NaN utilisation is therefore the test for "not measured".
+//! A reading only exists when NVML lists this process on a device. A
+//! task without `uses_gpu`, no NVIDIA driver, no GPU, a process that never
+//! touched the GPU, and a process NVML cannot match all leave the reserved
+//! values: 0 bytes and NaN. NaN utilisation is therefore the test for
+//! "not measured".
 //!
 //! NVML reports pids as the host sees them. A worker in its own pid
 //! namespace (Docker's default) has a different pid inside, matches
@@ -39,7 +43,7 @@
 //! namespace (Apptainer's default, `docker run --pid=host`) are.
 //!
 //! NVML is loaded at run time (`libnvidia-ml.so.1`), on Linux only. A
-//! machine without it pays one failed `dlopen` per process.
+//! machine without it pays one failed `dlopen` per process that samples.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};

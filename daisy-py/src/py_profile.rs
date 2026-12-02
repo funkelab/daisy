@@ -34,21 +34,24 @@ use crate::py_block::{PyBlock, PyBlockStats};
 #[pyclass(name = "BlockProfile", module = "daisy._daisy")]
 pub struct PyBlockProfile {
     block: Py<PyBlock>,
+    gpu: bool,
     profiler: Option<BlockProfiler>,
 }
 
 #[pymethods]
 impl PyBlockProfile {
     #[new]
-    fn new(block: Py<PyBlock>) -> Self {
+    #[pyo3(signature = (block, gpu=false))]
+    fn new(block: Py<PyBlock>, gpu: bool) -> Self {
         Self {
             block,
+            gpu,
             profiler: None,
         }
     }
 
     fn __enter__(mut slf: PyRefMut<'_, Self>) -> PyRefMut<'_, Self> {
-        slf.profiler = Some(BlockProfiler::start());
+        slf.profiler = Some(BlockProfiler::start_with(slf.gpu));
         slf
     }
 
@@ -89,12 +92,14 @@ impl PyBlockProfile {
 /// ```
 ///
 /// daisy's own workers do this for you; call it explicitly only to narrow
-/// what gets measured. Requires the task to have `resource_tracking=True`
+/// what gets measured. `gpu=True` also samples this process's GPU memory
+/// and utilisation from NVML, as a task with `uses_gpu=True` does. Requires the task to have `resource_tracking=True`
 /// for the measurement to be persisted — otherwise it is attached to the
 /// block and ignored.
 #[pyfunction]
-pub fn profile_block(block: Py<PyBlock>) -> PyBlockProfile {
-    PyBlockProfile::new(block)
+#[pyo3(signature = (block, gpu=false))]
+pub fn profile_block(block: Py<PyBlock>, gpu: bool) -> PyBlockProfile {
+    PyBlockProfile::new(block, gpu)
 }
 
 /// Measure a plain callable's block, for callers that would rather not

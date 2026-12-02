@@ -42,9 +42,10 @@
 //!   the driver's peak as its own.
 //! - `gpu_mem_bytes` / `gpu_util_pct` — the process's peak GPU memory and
 //!   the mean utilisation of the devices it is on **while this block
-//!   ran**, sampled from NVML (see [`crate::gpu_sampler`]). 0 and NaN when
-//!   nothing was measured: no NVML, no GPU, or a process NVML does not
-//!   list on any device.
+//!   ran**, sampled from NVML (see [`crate::gpu_sampler`]). Only for tasks
+//!   that set `uses_gpu`; nothing touches NVML otherwise. 0 and NaN when
+//!   nothing was measured: the task did not ask, no NVML, no GPU, or a
+//!   process NVML does not list on any device.
 
 use std::time::{Duration, Instant};
 
@@ -96,22 +97,31 @@ struct IoCounters {
 
 /// An in-flight measurement. `start()` snapshots the counters, `finish()`
 /// returns the deltas. Cheap enough to wrap every block: one small write
-/// and three small reads of `/proc` plus two `getrusage` calls, and one
-/// NVML reading on a machine that has a GPU.
+/// and three small reads of `/proc` plus two `getrusage` calls. GPU
+/// sampling is asked for separately (`start_with(true)`) and adds one NVML
+/// reading per block.
 #[derive(Debug)]
 pub struct BlockProfiler {
     started: Instant,
     cpu_at_start: Option<Duration>,
     io_at_start: Option<IoCounters>,
-    /// `None` where there is no NVML to read from.
+    /// `None` unless GPU sampling was asked for and there is NVML to read
+    /// from.
     gpu: Option<GpuScope>,
 }
 
 impl BlockProfiler {
+    /// Measure everything but the GPU.
     pub fn start() -> Self {
+        Self::start_with(false)
+    }
+
+    /// Measure a block, and with `gpu` also sample this process's GPU
+    /// memory and utilisation while it runs.
+    pub fn start_with(gpu: bool) -> Self {
         // Before the clock starts: the first call in a process opens NVML,
         // which is the worker's cost, not the block's.
-        let gpu = gpu_sampler::begin();
+        let gpu = gpu.then(gpu_sampler::begin).flatten();
         reset_peak_rss();
         Self {
             started: Instant::now(),
@@ -377,9 +387,16 @@ mod tests {
     fn a_block_that_never_touches_the_gpu_keeps_the_reserved_values() {
         // With or without NVML on this machine: the test process holds no
         // GPU context, so there is nothing to attribute to it.
-        let s = BlockProfiler::start().finish();
-        assert!(s.gpu_util_pct.is_nan(), "gpu util must not be fabricated");
-        assert_eq!(s.gpu_mem_bytes, 0);
+        for gpu in [false, true] {
+            let s = BlockProfiler::start_with(gpu).finish();
+            assert!(s.gpu_util_pct.is_nan(), "gpu util must not be fabricated");
+            assert_eq!(s.gpu_mem_bytes, 0);
+        }
+    }
+
+    #[test]
+    fn gpu_sampling_is_off_unless_asked_for() {
+        assert!(BlockProfiler::start().gpu.is_none());
     }
 
     #[test]

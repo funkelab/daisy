@@ -51,8 +51,8 @@ worker (any mode)                          server
 | `cpu_seconds` | `getrusage(RUSAGE_SELF)` | user+system CPU of the whole process, every thread included |
 | `io_read_bytes`, `io_write_bytes` | `/proc/self/io` (`rchar`/`wchar`) | bytes through the syscall layer, every thread included, page-cache hits included |
 | `peak_rss_bytes` | `VmHWM`, reset at block start (Linux); `ru_maxrss` elsewhere | peak RSS of the process while the block ran; see below |
-| `gpu_mem_bytes` | NVML, sampled while the block runs | peak GPU memory of the process while the block ran; 0 when not measured; see below |
-| `gpu_util_pct` | NVML, sampled while the block runs | mean utilisation of the devices the process is on; NaN when not measured |
+| `gpu_mem_bytes` | NVML, sampled while the block runs; `uses_gpu` tasks only | peak GPU memory of the process while the block ran; 0 when not measured; see below |
+| `gpu_util_pct` | NVML, sampled while the block runs; `uses_gpu` tasks only | mean utilisation of the devices the process is on; NaN when not measured |
 
 Unsupported platforms report zero rather than failing.
 
@@ -84,7 +84,14 @@ serial run reports the last block's peak rather than the driver's. Where the
 reset is unavailable (macOS, older kernels, a restricted `/proc`) the figure
 falls back to `ru_maxrss`, the process's peak so far.
 
-### GPU figures are sampled, in the worker
+### GPU figures are opt-in and sampled, in the worker
+
+A task asks for them with `Task(uses_gpu=True)` next to
+`resource_tracking=True`. Without it nothing touches NVML and blocks are
+measured exactly as before, so a CPU-only task pays nothing for the
+feature. The flag rides to the workers in the worker context
+(`uses_gpu=1`), like `resource_tracking`. A hand-scoped measurement asks
+with `daisy.profile_block(block, gpu=True)`.
 
 NVML reports what a process holds on a GPU now and keeps no high-water
 mark, so a peak needs a sampling loop (`daisy-core/src/gpu_sampler.rs`).
@@ -107,9 +114,9 @@ the driver does nothing.
 - `gpu_util_pct` is the mean of the readings of NVML's utilisation of those
   devices. NVML reports utilisation per device, so another process on the
   same device raises it.
-- A reading exists only when NVML lists the process on a device. No NVIDIA
-  driver, no GPU, and a process that never touched the GPU all leave 0 and
-  NaN, and the worker runs unchanged. NaN utilisation means "not measured";
+- A reading exists only when NVML lists the process on a device. A task
+  without `uses_gpu`, no NVIDIA driver, no GPU, and a process that never
+  touched the GPU all leave 0 and NaN, and the worker runs unchanged. NaN utilisation means "not measured";
   the two cases are not told apart. In the task report, `blocks.gpu_mem`
   and `blocks.gpu_util` take only blocks with a reading as samples, and the
   panel prints the GPU line only when there is one.
@@ -119,7 +126,7 @@ the driver does nothing.
   `docker run --pid=host`) is.
 - NVML is loaded at run time (`libnvidia-ml.so.1`, Linux only) and is not a
   build or install dependency. Opening it costs about 30 ms once per worker
-  process on a machine with a GPU. All devices are scanned for the process
+  process of a `uses_gpu` task on a machine with a GPU. All devices are scanned for the process
   at most once per 100 ms; between scans a block's final reading asks only
   the devices the process was found on, and costs nothing for a process on
   none.

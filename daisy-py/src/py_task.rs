@@ -153,6 +153,9 @@ pub struct PyTask {
     /// `Task` instance picks up basedir changes between runs.
     pub done_marker_path: DoneMarkerSpec,
     pub resource_tracking: bool,
+    /// With `resource_tracking`, also sample GPU memory and utilisation.
+    #[pyo3(get)]
+    pub uses_gpu: bool,
     /// Per-worker resource cost; empty disables resource accounting.
     pub requires: HashMap<String, i64>,
     /// Cap on worker restarts before the task is abandoned. Default 10.
@@ -214,6 +217,7 @@ impl PyTask {
         timeout=None,
         done_marker_path=None,
         resource_tracking=false,
+        uses_gpu=false,
         requires=None,
         max_worker_restarts=10,
         skip_mask=None,
@@ -232,6 +236,7 @@ impl PyTask {
         timeout: Option<&Bound<'_, PyAny>>,
         done_marker_path: Option<&Bound<'_, PyAny>>,
         resource_tracking: bool,
+        uses_gpu: bool,
         requires: Option<Bound<'_, PyDict>>,
         max_worker_restarts: u32,
         skip_mask: Option<&Bound<'_, PyAny>>,
@@ -323,6 +328,7 @@ impl PyTask {
             process_function,
             done_marker_path,
             resource_tracking,
+            uses_gpu,
             requires: reqs,
             max_worker_restarts,
             timeout_secs,
@@ -465,6 +471,7 @@ impl PyTask {
             process_function: self.process_function.as_ref().map(|f| f.clone_ref(py)),
             done_marker_path: self.done_marker_path.clone(),
             resource_tracking: self.resource_tracking,
+            uses_gpu: self.uses_gpu,
             requires: self.requires.clone(),
             max_worker_restarts: self.max_worker_restarts,
             timeout_secs: self.timeout_secs,
@@ -621,6 +628,7 @@ impl PyTask {
             process_function: None,
             done_marker_path: DoneMarkerSpec::Disabled,
             resource_tracking: false,
+            uses_gpu: false,
             requires: HashMap::new(),
             max_worker_restarts: 10,
             timeout_secs: Some(DEFAULT_BLOCK_TIMEOUT_SECS),
@@ -669,6 +677,7 @@ impl PyTask {
             None => {}
         }
         builder = builder.resource_tracking(borrow.resource_tracking);
+        builder = builder.uses_gpu(borrow.uses_gpu);
         if let Some(mask) = borrow.skip_mask.as_ref() {
             builder = builder.skip_mask(mask.clone());
         }
@@ -707,6 +716,7 @@ impl PyTask {
                 builder = builder.process_function(PyProcessBlock::new(
                     process_fn.clone_ref(py),
                     borrow.resource_tracking,
+                    borrow.uses_gpu,
                 ));
             }
         }

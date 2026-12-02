@@ -654,16 +654,18 @@ impl Server {
             if let Some(ref spawn_fn) = task.spawn_function {
                 // resource_tracking rides along so the worker can skip
                 // measuring entirely when nobody asked for stats — the
-                // server would only discard them.
+                // server would only discard them. uses_gpu tells it whether
+                // the measurement includes the GPU.
                 // Values are percent-encoded: a task id is user-chosen and
                 // may contain the `:` or `=` this framing reserves.
                 let env_ctx = format!(
-                    "hostname={}:port={}:task_id={}:worker_id={}:resource_tracking={}",
+                    "hostname={}:port={}:task_id={}:worker_id={}:resource_tracking={}:uses_gpu={}",
                     encode_value(&host),
                     port,
                     encode_value(&task_id),
                     worker_id,
-                    if task.resource_tracking { 1 } else { 0 }
+                    if task.resource_tracking { 1 } else { 0 },
+                    if task.uses_gpu { 1 } else { 0 }
                 );
                 match spawn_fn.spawn(&env_ctx) {
                     Ok(()) => true,
