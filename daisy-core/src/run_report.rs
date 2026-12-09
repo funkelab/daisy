@@ -37,6 +37,10 @@ pub struct BlockReport {
     pub peak_rss: Welford,
     pub io_read: Welford,
     pub io_write: Welford,
+    /// Peak GPU memory (bytes) and mean GPU utilisation (percent), over
+    /// the blocks that had a GPU reading; empty when none had.
+    pub gpu_mem: Welford,
+    pub gpu_util: Welford,
     /// Server round trip minus the worker's `wall_seconds`, per measured
     /// block: daisy's own per-block cost.
     pub overhead: Welford,
@@ -63,6 +67,8 @@ impl BlockReport {
             peak_rss: s.peak_rss.clone(),
             io_read: s.io_read.clone(),
             io_write: s.io_write.clone(),
+            gpu_mem: s.gpu_mem.clone(),
+            gpu_util: s.gpu_util.clone(),
             overhead,
             trend_slope_ms: s.wall_trend.slope(),
         }

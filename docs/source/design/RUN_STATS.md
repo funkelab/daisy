@@ -51,7 +51,8 @@ worker (any mode)                          server
 | `cpu_seconds` | `getrusage(RUSAGE_SELF)` | user+system CPU of the whole process, every thread included |
 | `io_read_bytes`, `io_write_bytes` | `/proc/self/io` (`rchar`/`wchar`) | bytes through the syscall layer, every thread included, page-cache hits included |
 | `peak_rss_bytes` | `VmHWM`, reset at block start (Linux); `ru_maxrss` elsewhere | peak RSS of the process while the block ran; see below |
-| `gpu_util_pct`, `gpu_mem_bytes` | — | **reserved**; written NaN / 0 |
+| `gpu_mem_bytes` | NVML, sampled while the block runs; `uses_gpu` tasks only | peak GPU memory of the process while the block ran; 0 when not measured; see below |
+| `gpu_util_pct` | NVML, sampled while the block runs; `uses_gpu` tasks only | mean utilisation of the devices the process is on; NaN when not measured |
 
 Unsupported platforms report zero rather than failing.
 
@@ -83,13 +84,58 @@ serial run reports the last block's peak rather than the driver's. Where the
 reset is unavailable (macOS, older kernels, a restricted `/proc`) the figure
 falls back to `ru_maxrss`, the process's peak so far.
 
-### GPU is reserved, not faked
+### GPU figures are opt-in and sampled, in the worker
 
-The schema slots exist so that adding NVML later cannot change the on-disk
-layout, and they are written as NaN / 0 — never as a plausible-looking zero
-a reader might mistake for a measurement. Populating them needs a sampling
-loop (GPU utilisation is an instantaneous reading, not a counter) plus an
-NVML dependency.
+A task asks for them with `Task(uses_gpu=True)` next to
+`resource_tracking=True`. Without it nothing touches NVML and blocks are
+measured exactly as before, so a CPU-only task pays nothing for the
+feature. The flag rides to the workers in the worker context
+(`uses_gpu=1`), like `resource_tracking`. A hand-scoped measurement asks
+with `daisy.profile_block(block, gpu=True)`.
+
+NVML reports what a process holds on a GPU now and keeps no high-water
+mark, so a peak needs a sampling loop (`daisy-core/src/gpu_sampler.rs`).
+The loop runs in the process that runs the block, like every other
+measurement, so a worker on another node is measured by its own NVML and
+the driver does nothing.
+
+- One background thread per process reads NVML every 100 ms while a block
+  is being measured and parks otherwise. When a block finishes, the
+  finishing thread takes one more reading, so a block of any length has at
+  least one, including the block in which the process creates its GPU
+  context.
+- `gpu_mem_bytes` is the largest reading of the process's GPU memory,
+  summed over the devices it has a compute context on. As with
+  `peak_rss_bytes`, it is the process's peak while the block ran, not what
+  the block allocated. One worker process serves many blocks, and a
+  framework's caching allocator (PyTorch, CuPy) keeps memory between them,
+  so the CUDA context and whatever earlier blocks left cached are included.
+  A spike shorter than the sampling interval that is freed before the block
+  ends can be missed.
+- `gpu_util_pct` is the mean of the readings of NVML's utilisation of those
+  devices. NVML reports utilisation per device, so another process on the
+  same device raises it.
+- A reading exists only when NVML lists the process on a device. A task
+  without `uses_gpu`, no NVIDIA driver, no GPU, and a process that never
+  touched the GPU all leave 0 and NaN, and the worker runs unchanged. NaN utilisation means "not measured";
+  the two cases are not told apart. In the task report, `blocks.gpu_mem`
+  and `blocks.gpu_util` take only blocks with a reading as samples, and the
+  panel prints the GPU line only when there is one.
+- NVML reports pids as the host sees them. A worker in its own pid
+  namespace (Docker's default) matches nothing and is not measured; one
+  that shares the host's pid namespace (Apptainer's default,
+  `docker run --pid=host`) is.
+- The NVIDIA library (`libnvidia-ml.so.1`) is not needed to build or
+  install daisy: it is opened at run time, on Linux only, the first time a
+  process samples, and a machine without it records 0 and NaN. The Rust
+  bindings that open it (the `nvml-wrapper` crate) are a build dependency
+  of `daisy-core` on Linux. Opening the library costs about 30 ms once per
+  worker process of a `uses_gpu` task on a machine with a GPU.
+- Once the process has been found on a device, all devices are scanned for
+  it at most once per 100 ms; between scans a block's final reading asks
+  only the devices it was found on. A process found on no device is looked
+  for on all devices at every reading (about 100 µs per device, once per
+  block), so that the block in which it first uses the GPU is measured.
 
 ## Where it is written
 
@@ -173,6 +219,8 @@ t = task.report()  # TaskReport, from runs.jsonl
 t.blocks.round_trip  # Stat(n, mean, std, min, max, total), seconds; always there
 t.blocks.wall  # the worker's own measurement; resource_tracking only
 t.blocks.peak_rss  # bytes
+t.blocks.gpu_mem  # bytes, over blocks with a GPU reading; .max is the task's peak
+t.blocks.gpu_util  # percent
 t.blocks.overhead  # round trip − wall, per block
 t.workers.startup  # Stat over workers
 t.workers.idle  # Stat over per-block gaps, pooled across workers
@@ -305,6 +353,7 @@ the per-thread `thread_cpu_time`).
 ## Implementation pointers
 
 - `daisy-core/src/block_profile.rs` — `BlockStats`, `BlockProfiler`
+- `daisy-core/src/gpu_sampler.rs` — the NVML sampling loop behind the GPU figures
 - `daisy-core/src/block_tracking.rs` — the zarr group, per-block writes, aggregates
 - `daisy-py/src/py_profile.rs` — `daisy.profile_block`
 - `daisy-py/python/daisy/_task.py` — the `Client.acquire_block` seam

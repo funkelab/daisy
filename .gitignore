@@ -11,6 +11,7 @@ docs/_build/
 docs/source/.jupyter_cache/
 docs/source/jupyter_execute/
 .coverage
+.coverage.*
 daisy_logs/
 dist/
 

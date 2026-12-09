@@ -98,6 +98,10 @@ pub struct Task {
     /// `tracking_path`; the measurement itself happens inside whoever
     /// runs the block and rides home on `Block::stats`.
     pub resource_tracking: bool,
+    /// The task's blocks use a GPU: with `resource_tracking`, also sample
+    /// the worker's GPU memory and utilisation from NVML while each block
+    /// runs. Off by default, so a CPU-only task never touches NVML.
+    pub uses_gpu: bool,
     /// Per-worker resource cost. Empty map means this task does not
     /// participate in global resource accounting. When non-empty, the
     /// runner verifies at startup that one worker fits in the budget,
@@ -146,6 +150,7 @@ pub struct TaskBuilder {
     spawn_function: Option<Arc<dyn SpawnWorker>>,
     tracking_path: Option<PathBuf>,
     resource_tracking: bool,
+    uses_gpu: bool,
     requires: HashMap<String, i64>,
     max_worker_restarts: u32,
     skip_mask: Option<SkipMask>,
@@ -168,6 +173,7 @@ impl TaskBuilder {
             spawn_function: None,
             tracking_path: None,
             resource_tracking: false,
+            uses_gpu: false,
             requires: HashMap::new(),
             max_worker_restarts: 10,
             skip_mask: None,
@@ -241,6 +247,13 @@ impl TaskBuilder {
         self
     }
 
+    /// Include GPU memory and utilisation in the per-block measurement.
+    /// Has an effect only together with `resource_tracking`.
+    pub fn uses_gpu(mut self, enabled: bool) -> Self {
+        self.uses_gpu = enabled;
+        self
+    }
+
     /// Set per-worker resource costs. Each entry is `(resource_name, amount)`
     /// — one worker for this task consumes `amount` from the named resource
     /// in the global budget. Empty map means "no resource accounting".
@@ -288,6 +301,7 @@ impl TaskBuilder {
             spawn_function: self.spawn_function,
             tracking_path: self.tracking_path,
             resource_tracking: self.resource_tracking,
+            uses_gpu: self.uses_gpu,
             requires: self.requires,
             max_worker_restarts: self.max_worker_restarts,
             skip_mask: self.skip_mask,

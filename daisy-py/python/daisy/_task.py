@@ -202,11 +202,14 @@ class Scheduler:
         return DependencyGraph(self._native.dependency_graph)
 
 
-def profile_block(block):
+def profile_block(block, gpu=False):
     """Context manager measuring the wall, CPU, memory and I/O a block body
     costs; the measurement lands on ``block.stats``. daisy's workers do
-    this automatically; call it yourself only to narrow what is measured."""
-    return _rs.profile_block(block._native)
+    this automatically; call it yourself only to narrow what is measured.
+
+    ``gpu=True`` also samples this process's GPU memory and utilisation
+    from NVML while the body runs, as a task with ``uses_gpu=True`` does."""
+    return _rs.profile_block(block._native, gpu)
 
 
 # positional index of `check_function` in the `_rs.Task` constructor
@@ -513,6 +516,8 @@ class Client:
             "true",
             "True",
         )
+        # Likewise for the GPU part of the measurement (`Task(uses_gpu=True)`).
+        self.uses_gpu = str(context.get("uses_gpu", "0")) in ("1", "true", "True")
         try:
             # The worker_id rides along so the server can tie this TCP
             # peer back to the spawn call it is blocking on (worker-slot
@@ -561,7 +566,9 @@ class Client:
         # why 0-arg workers need no extra code. A user who wants tighter
         # scoping can still use `daisy.profile_block(block)` inside their
         # function — the first measurement attached wins.
-        profiler = _rs.profile_block(native) if self.resource_tracking else None
+        profiler = (
+            _rs.profile_block(native, self.uses_gpu) if self.resource_tracking else None
+        )
         if profiler is not None:
             profiler.__enter__()
         try:

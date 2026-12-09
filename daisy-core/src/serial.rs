@@ -63,7 +63,9 @@ impl SerialRunner {
                 // Serial mode runs the function in this thread, so it
                 // measures the block here — same numbers, same payload
                 // path (`Block::stats`) as every other mode.
-                let profiler = task.resource_tracking.then(BlockProfiler::start);
+                let profiler = task
+                    .resource_tracking
+                    .then(|| BlockProfiler::start_with(task.uses_gpu));
                 let outcome = process_fn.process(&mut block);
                 if let Some(p) = profiler {
                     if block.stats.is_none() {
