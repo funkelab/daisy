@@ -133,6 +133,40 @@ def test_a_task_that_does_not_use_the_gpu_is_not_sampled(tmp_path, gpu_reading):
     assert all(r.gpu_mem_bytes == 0 for r in report.block_records())
 
 
+def test_task_arguments_after_resource_tracking_keep_their_positions(tmp_path):
+    """`uses_gpu` was added at the end of the signature: a call that passes
+    `requires`, `max_worker_restarts` and `skip_mask` by position, as it
+    could before the parameter existed, means what it did. `daisy.v2.Task`
+    is the class that takes them by position; the top-level `daisy.Task`
+    passes `max_workers` on by keyword, so it never accepted this call."""
+    import daisy.v2
+
+    numpy = pytest.importorskip("numpy")
+    roi = daisy.Roi([0], [10])
+    task = daisy.v2.Task(
+        "positional",
+        daisy.Roi([0], [40]),
+        roi,
+        roi,
+        _busy,
+        None,  # check_function
+        False,  # read_write_conflict
+        "valid",  # fit
+        2,  # max_workers
+        0,  # max_retries
+        None,  # timeout
+        str(tmp_path / "tracking_positional"),  # done_marker_path
+        True,  # resource_tracking
+        {"cpu": 1},  # requires
+        3,  # max_worker_restarts
+        numpy.array([0, 1, 0, 0], dtype=numpy.uint8),  # skip_mask
+    )
+    assert task.requires == {"cpu": 1}
+    assert task.max_worker_restarts == 3
+    assert task.skip_mask.tolist() == [0, 1, 0, 0]
+    assert not task.uses_gpu
+
+
 def test_gpu_task_whose_workers_have_no_gpu_reading_runs_unchanged(tmp_path):
     """`uses_gpu` workers that never touch a GPU (or have no NVML) run as
     usual and leave the GPU statistics empty rather than zero."""

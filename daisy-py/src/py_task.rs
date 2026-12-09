@@ -217,10 +217,12 @@ impl PyTask {
         timeout=None,
         done_marker_path=None,
         resource_tracking=false,
-        uses_gpu=false,
         requires=None,
         max_worker_restarts=10,
         skip_mask=None,
+        // New parameters go at the end: the ones above are accepted
+        // positionally, so inserting one would shift every later argument.
+        uses_gpu=false,
     ))]
     fn new(
         task_id: String,
@@ -236,10 +238,10 @@ impl PyTask {
         timeout: Option<&Bound<'_, PyAny>>,
         done_marker_path: Option<&Bound<'_, PyAny>>,
         resource_tracking: bool,
-        uses_gpu: bool,
         requires: Option<Bound<'_, PyDict>>,
         max_worker_restarts: u32,
         skip_mask: Option<&Bound<'_, PyAny>>,
+        uses_gpu: bool,
     ) -> PyResult<Self> {
         // A task with no workers can never make progress: the server would
         // wait forever for a block that nobody will ever acquire (#81).

@@ -201,10 +201,10 @@ class Task:
         timeout: float | int | object | None = ...,
         done_marker_path: str | bool | None = ...,
         resource_tracking: bool = ...,
-        uses_gpu: bool = ...,
         requires: dict[str, int] | None = ...,
         max_worker_restarts: int = ...,
         skip_mask: Any | None = ...,
+        uses_gpu: bool = ...,
     ) -> Self: ...
 
     # Read-only views of the constructor args.
