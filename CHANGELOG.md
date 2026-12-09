@@ -65,24 +65,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **GPU memory and utilisation per block, for tasks that ask.** A task
-  with `uses_gpu=True` and `resource_tracking=True` records
-  `BlockStats.gpu_mem_bytes`, the worker process's peak GPU memory while
-  the block ran, and `gpu_util_pct`, the mean utilisation of the devices it
-  is on, sampled from NVML inside the worker (every 100 ms, plus one reading
-  as the block finishes). Tasks without `uses_gpu` never touch NVML and are
-  measured as before. `daisy.profile_block(block, gpu=True)` does the same
-  for a hand-scoped measurement, and the worker context carries `uses_gpu`.
-  The two slots were reserved and always read 0 and NaN; the tracking
-  store's layout is unchanged. They still read 0 and NaN when nothing was
-  measured: no `uses_gpu`, no NVML, no GPU, or a process that NVML lists on
-  no device (including a worker in its own pid namespace). The task
-  report gains `blocks.gpu_mem` and `blocks.gpu_util`, over the blocks that
-  had a reading, and the Resource Utilization panel prints them when there
-  are any. The NVIDIA library is opened at run time and is not needed to
-  build or install daisy; the `nvml-wrapper` crate that opens it is a build
-  dependency on Linux (#108).
-
 - **Per-worker time tracking and the run report.** Every run now produces
   a `daisy.RunReport` (`Server.last_report`, and `daisy_run_report` on the
   `KeyboardInterrupt` / abandonment error) with one `TaskReport` per task,
@@ -532,6 +514,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   planned in-place migration enhancement, with interim workarounds.
   (adversarial suite case f05)
 
+## [2.0.3] - 2026-12-09
+
+### Added
+
+- **GPU memory and utilisation per block, for tasks that ask.** A task
+  with `uses_gpu=True` and `resource_tracking=True` records
+  `BlockStats.gpu_mem_bytes`, the worker process's peak GPU memory while
+  the block ran, and `gpu_util_pct`, the mean utilisation of the devices it
+  is on, sampled from NVML inside the worker (every 100 ms, plus one reading
+  as the block finishes). Tasks without `uses_gpu` never touch NVML and are
+  measured as before. `daisy.profile_block(block, gpu=True)` does the same
+  for a hand-scoped measurement, and the worker context carries `uses_gpu`.
+  The two slots were reserved and always read 0 and NaN; the tracking
+  store's layout is unchanged. They still read 0 and NaN when nothing was
+  measured: no `uses_gpu`, no NVML, no GPU, or a process that NVML lists on
+  no device (including a worker in its own pid namespace). The task
+  report gains `blocks.gpu_mem` and `blocks.gpu_util`, over the blocks that
+  had a reading, and the Resource Utilization panel prints them when there
+  are any. The NVIDIA library is opened at run time and is not needed to
+  build or install daisy; the `nvml-wrapper` crate that opens it is a build
+  dependency on Linux (#108).
+
 ## [2.0.0] — 2026-04-27
 
 ### Overview
@@ -568,5 +572,6 @@ If you depend on the daisy 1.x API surface, pin `daisy<2`.
 
 - Race windows around worker death mid-block are closed by an explicit typestate model on task counters. See `docs/ABANDONMENT.md`.
 
-[Unreleased]: https://github.com/funkelab/daisy/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/funkelab/daisy/compare/v2.0.3...HEAD
+[2.0.3]: https://github.com/funkelab/daisy/compare/v2.0.2...v2.0.3
 [2.0.0]: https://github.com/funkelab/daisy/releases/tag/v2.0.0
