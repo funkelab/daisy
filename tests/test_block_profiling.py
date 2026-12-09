@@ -183,6 +183,45 @@ def test_gpu_task_whose_workers_have_no_gpu_reading_runs_unchanged(tmp_path):
     assert all(r.gpu_mem_bytes == 0 for r in report.block_records())
 
 
+def test_worker_processes_sample_the_gpu_only_for_a_uses_gpu_task(tmp_path):
+    """The seam every subprocess and cluster worker goes through,
+    `Client.acquire_block`, passes the task's `uses_gpu` on to the profiler.
+    The worker function runs in its own process and substitutes that
+    process's reader before its loop, so there is a reading to be had
+    whether or not the task asks for it."""
+
+    def worker():
+        from daisy import _daisy
+
+        _daisy._set_gpu_reading(5 << 30, 80.0)
+        client = daisy.Client()
+        while True:
+            with client.acquire_block() as block:
+                if block is None:
+                    break
+                _busy(block)
+
+    task = _task("gpu_workers", tmp_path, process_function=worker, uses_gpu=True)
+    server = daisy.Server()
+    states = server.run_blockwise([task], progress=False)
+
+    assert states["gpu_workers"].completed_count == 4
+    s = _summary(server, "gpu_workers")
+    assert s.gpu_mem.n == 4
+    assert s.gpu_mem.max == 5 << 30
+    assert s.gpu_util.mean == 80.0
+    assert all(r.gpu_mem_bytes == 5 << 30 for r in task.report().block_records())
+
+    task = _task("cpu_workers", tmp_path, process_function=worker)
+    server = daisy.Server()
+    states = server.run_blockwise([task], progress=False)
+
+    assert states["cpu_workers"].completed_count == 4
+    s = _summary(server, "cpu_workers")
+    assert s.has_stats
+    assert not s.gpu_mem and not s.gpu_util
+
+
 def test_profile_block_keeps_the_innermost_measurement():
     """Nesting must be harmless: an explicit inner scope wins over an
     automatic outer one rather than being overwritten."""
