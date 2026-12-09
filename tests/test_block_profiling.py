@@ -163,7 +163,7 @@ def test_task_arguments_after_resource_tracking_keep_their_positions(tmp_path):
     )
     assert task.requires == {"cpu": 1}
     assert task.max_worker_restarts == 3
-    assert task.skip_mask.tolist() == [0, 1, 0, 0]
+    assert numpy.asarray(task.skip_mask).tolist() == [0, 1, 0, 0]
     assert not task.uses_gpu
 
 
