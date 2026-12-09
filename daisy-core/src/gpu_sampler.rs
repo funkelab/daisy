@@ -14,7 +14,8 @@
 //! parks otherwise. Each reading is folded into every block in flight.
 //! When a block finishes, the finishing thread takes one more reading
 //! itself, so every measured block has at least one sample however short
-//! it was. That last reading is the one that matters for a framework with
+//! it was, including the block in which the process first touches the
+//! GPU. That last reading is the one that matters for a framework with
 //! a caching allocator (PyTorch, CuPy): memory the block allocated is
 //! still held when it returns.
 //!
@@ -50,7 +51,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// Time between two readings of the background thread, and between two
-/// scans of all devices for this process.
+/// scans of all devices for a process that is on one of them.
 pub const SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
 
 /// One reading of what a process holds on the GPU.
@@ -282,21 +283,111 @@ pub fn set_reader(reader: Option<Box<dyn GpuReader>>) {
     };
 }
 
+/// The devices of a machine, as far as one process is concerned. NVML in
+/// production; tests substitute their own.
+#[cfg(any(target_os = "linux", test))]
+trait Devices: Send {
+    fn count(&self) -> usize;
+
+    /// What `pid` holds on device `index`, or `None` when the device does
+    /// not list it (or cannot be read).
+    fn read(&mut self, index: usize, pid: u32) -> Option<DeviceReading>;
+}
+
+#[cfg(any(target_os = "linux", test))]
+struct DeviceReading {
+    /// Memory of the process on the device.
+    mem_bytes: u64,
+    /// Utilisation of the device in percent, when it could be read.
+    util_pct: Option<f32>,
+}
+
+/// Reads a process's devices, remembering between scans which ones it was
+/// found on.
+///
+/// Listing the processes of a device costs on the order of 100 µs, and
+/// every block asks once as it finishes. So once the process has been
+/// found, all devices are scanned at most once per `scan_interval`; in
+/// between only the devices it was found on are asked, and a context
+/// created on a further device is picked up within one interval.
+///
+/// A process found on no device has nothing to ask in between, so every
+/// reading scans until it is found: a block that creates the process's
+/// first GPU context and finishes before the next scan is due still gets
+/// its reading. Such a process pays one scan per block.
+#[cfg(any(target_os = "linux", test))]
+struct DeviceReader<D> {
+    devices: D,
+    /// Indices of the devices the process was on at the last scan.
+    on: Vec<usize>,
+    last_scan: Option<Instant>,
+    scan_interval: Duration,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl<D: Devices> DeviceReader<D> {
+    fn new(devices: D, scan_interval: Duration) -> Self {
+        Self {
+            devices,
+            on: Vec::new(),
+            last_scan: None,
+            scan_interval,
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl<D: Devices> GpuReader for DeviceReader<D> {
+    fn sample(&mut self, pid: u32) -> Option<GpuSample> {
+        let scan = self.on.is_empty()
+            || self
+                .last_scan
+                .is_none_or(|at| at.elapsed() >= self.scan_interval);
+        let candidates: Vec<usize> = if scan {
+            self.last_scan = Some(Instant::now());
+            self.on.clear();
+            (0..self.devices.count()).collect()
+        } else {
+            self.on.clone()
+        };
+
+        let mut mem_bytes = 0u64;
+        let mut util_sum = 0.0f32;
+        let mut util_n = 0u32;
+        let mut found = false;
+        for i in candidates {
+            let Some(reading) = self.devices.read(i, pid) else {
+                continue;
+            };
+            found = true;
+            if scan {
+                self.on.push(i);
+            }
+            mem_bytes = mem_bytes.saturating_add(reading.mem_bytes);
+            if let Some(util) = reading.util_pct {
+                util_sum += util;
+                util_n += 1;
+            }
+        }
+        found.then(|| GpuSample {
+            mem_bytes,
+            util_pct: if util_n == 0 {
+                f32::NAN
+            } else {
+                util_sum / util_n as f32
+            },
+        })
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod nvml {
-    use std::time::Instant;
-
     use nvml_wrapper::Nvml;
     use nvml_wrapper::enums::device::UsedGpuMemory;
 
-    use super::{GpuReader, GpuSample, SAMPLE_INTERVAL};
+    use super::{DeviceReader, DeviceReading, Devices, GpuReader, SAMPLE_INTERVAL};
 
-    struct NvmlReader {
-        devices: Vec<nvml_wrapper::Device<'static>>,
-        /// Indices of the devices the process was on at the last scan.
-        on: Vec<usize>,
-        last_scan: Option<Instant>,
-    }
+    struct NvmlDevices(Vec<nvml_wrapper::Device<'static>>);
 
     /// Open NVML and its devices, or `None` without a driver or a GPU.
     pub(super) fn open() -> Option<Box<dyn GpuReader>> {
@@ -312,68 +403,32 @@ mod nvml {
         if devices.is_empty() {
             return None;
         }
-        Some(Box::new(NvmlReader {
-            devices,
-            on: Vec::new(),
-            last_scan: None,
-        }))
+        Some(Box::new(DeviceReader::new(
+            NvmlDevices(devices),
+            SAMPLE_INTERVAL,
+        )))
     }
 
-    impl GpuReader for NvmlReader {
-        /// Listing the processes of a device costs on the order of 100 µs,
-        /// and every block asks once as it finishes. So all devices are
-        /// scanned at most once per [`SAMPLE_INTERVAL`]; in between only
-        /// the devices the process was found on are asked. A process on
-        /// no device costs nothing between scans, and a context created
-        /// on a new device is picked up within one interval.
-        fn sample(&mut self, pid: u32) -> Option<GpuSample> {
-            let scan = self
-                .last_scan
-                .is_none_or(|at| at.elapsed() >= SAMPLE_INTERVAL);
-            let candidates: Vec<usize> = if scan {
-                self.last_scan = Some(Instant::now());
-                self.on.clear();
-                (0..self.devices.len()).collect()
-            } else {
-                self.on.clone()
-            };
+    impl Devices for NvmlDevices {
+        fn count(&self) -> usize {
+            self.0.len()
+        }
 
+        fn read(&mut self, index: usize, pid: u32) -> Option<DeviceReading> {
+            let device = &self.0[index];
+            let processes = device.running_compute_processes().ok()?;
+            // One entry per process normally; several under MIG.
+            let mut on_device = false;
             let mut mem_bytes = 0u64;
-            let mut util_sum = 0.0f32;
-            let mut util_n = 0u32;
-            let mut found = false;
-            for i in candidates {
-                let device = &self.devices[i];
-                let Ok(processes) = device.running_compute_processes() else {
-                    continue;
-                };
-                // One entry per process normally; several under MIG.
-                let mut on_device = false;
-                for p in processes.iter().filter(|p| p.pid == pid) {
-                    on_device = true;
-                    if let UsedGpuMemory::Used(bytes) = p.used_gpu_memory {
-                        mem_bytes = mem_bytes.saturating_add(bytes);
-                    }
-                }
-                if !on_device {
-                    continue;
-                }
-                found = true;
-                if scan {
-                    self.on.push(i);
-                }
-                if let Ok(util) = device.utilization_rates() {
-                    util_sum += util.gpu as f32;
-                    util_n += 1;
+            for p in processes.iter().filter(|p| p.pid == pid) {
+                on_device = true;
+                if let UsedGpuMemory::Used(bytes) = p.used_gpu_memory {
+                    mem_bytes = mem_bytes.saturating_add(bytes);
                 }
             }
-            found.then(|| GpuSample {
+            on_device.then(|| DeviceReading {
                 mem_bytes,
-                util_pct: if util_n == 0 {
-                    f32::NAN
-                } else {
-                    util_sum / util_n as f32
-                },
+                util_pct: device.utilization_rates().ok().map(|u| u.gpu as f32),
             })
         }
     }
@@ -525,6 +580,92 @@ mod tests {
         assert_eq!(usage.mem_bytes(), 0);
         assert!(usage.util_pct().is_nan());
         sampler.close();
+    }
+
+    /// Devices that list the process on `on`, and count what is asked.
+    #[derive(Default)]
+    struct Machine {
+        on: Vec<usize>,
+        asked: Vec<usize>,
+    }
+
+    struct FakeDevices {
+        count: usize,
+        machine: Arc<Mutex<Machine>>,
+    }
+
+    impl Devices for FakeDevices {
+        fn count(&self) -> usize {
+            self.count
+        }
+
+        fn read(&mut self, index: usize, _pid: u32) -> Option<DeviceReading> {
+            let mut machine = lock(&self.machine);
+            machine.asked.push(index);
+            machine.on.contains(&index).then_some(DeviceReading {
+                mem_bytes: 1000 * (index as u64 + 1),
+                util_pct: Some(50.0),
+            })
+        }
+    }
+
+    fn device_reader(count: usize) -> (DeviceReader<FakeDevices>, Arc<Mutex<Machine>>) {
+        let machine = Arc::new(Mutex::new(Machine::default()));
+        let devices = FakeDevices {
+            count,
+            machine: Arc::clone(&machine),
+        };
+        // No second scan falls due within a test.
+        (DeviceReader::new(devices, NEVER), machine)
+    }
+
+    #[test]
+    fn a_context_created_after_an_empty_scan_is_read_before_the_next_scan_is_due() {
+        // The background thread scans when the block begins and finds the
+        // process on no device. The block then creates its GPU context
+        // and finishes before another scan is due.
+        let (reader, machine) = device_reader(2);
+        let sampler = GpuSampler::new(Box::new(reader), NEVER);
+        let scope = sampler.begin();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while lock(&machine).asked.len() < 2 {
+            assert!(Instant::now() < deadline, "sampler thread never scanned");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        lock(&machine).on = vec![1];
+        let usage = scope.finish();
+        assert_eq!(usage.mem_bytes(), 2000);
+        assert_eq!(usage.util_pct(), 50.0);
+        sampler.close();
+    }
+
+    #[test]
+    fn between_scans_only_the_devices_the_process_is_on_are_asked() {
+        let (mut reader, machine) = device_reader(3);
+        lock(&machine).on = vec![1];
+        assert_eq!(reader.sample(7).map(|s| s.mem_bytes), Some(2000));
+        assert_eq!(lock(&machine).asked, [0, 1, 2]);
+
+        lock(&machine).asked.clear();
+        assert_eq!(reader.sample(7).map(|s| s.mem_bytes), Some(2000));
+        assert_eq!(lock(&machine).asked, [1]);
+    }
+
+    #[test]
+    fn a_process_on_no_device_is_looked_for_at_every_reading() {
+        let (mut reader, machine) = device_reader(2);
+        assert_eq!(reader.sample(7), None);
+        assert_eq!(reader.sample(7), None);
+        assert_eq!(lock(&machine).asked, [0, 1, 0, 1]);
+    }
+
+    #[test]
+    fn memory_is_summed_and_utilisation_averaged_over_the_devices() {
+        let (mut reader, machine) = device_reader(2);
+        lock(&machine).on = vec![0, 1];
+        let sample = reader.sample(7).unwrap();
+        assert_eq!(sample.mem_bytes, 3000);
+        assert_eq!(sample.util_pct, 50.0);
     }
 
     #[test]

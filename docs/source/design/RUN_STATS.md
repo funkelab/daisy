@@ -102,7 +102,8 @@ the driver does nothing.
 - One background thread per process reads NVML every 100 ms while a block
   is being measured and parks otherwise. When a block finishes, the
   finishing thread takes one more reading, so a block of any length has at
-  least one.
+  least one, including the block in which the process creates its GPU
+  context.
 - `gpu_mem_bytes` is the largest reading of the process's GPU memory,
   summed over the devices it has a compute context on. As with
   `peak_rss_bytes`, it is the process's peak while the block ran, not what
@@ -129,11 +130,12 @@ the driver does nothing.
   process samples, and a machine without it records 0 and NaN. The Rust
   bindings that open it (the `nvml-wrapper` crate) are a build dependency
   of `daisy-core` on Linux. Opening the library costs about 30 ms once per
-  worker process of a `uses_gpu` task on a machine with a GPU. All devices
-  are scanned for the process
-  at most once per 100 ms; between scans a block's final reading asks only
-  the devices the process was found on, and costs nothing for a process on
-  none.
+  worker process of a `uses_gpu` task on a machine with a GPU.
+- Once the process has been found on a device, all devices are scanned for
+  it at most once per 100 ms; between scans a block's final reading asks
+  only the devices it was found on. A process found on no device is looked
+  for on all devices at every reading (about 100 µs per device, once per
+  block), so that the block in which it first uses the GPU is measured.
 
 ## Where it is written
 
