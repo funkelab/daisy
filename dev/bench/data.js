@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796841726372,
+  "lastUpdate": 1796841830341,
   "repoUrl": "https://github.com/funkelab/daisy",
   "entries": {
     "daisy": [
@@ -348,6 +348,41 @@ window.BENCHMARK_DATA = {
           {
             "name": "pytest wall time",
             "value": 48.427,
+            "unit": "s",
+            "extra": "`uv run pytest` in the tests job"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "William Patton",
+            "username": "pattonw",
+            "email": "pattonw@hhmi.org"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "b40cbec5548381ebe3d128234a64a8dc504aaf65",
+          "message": "Measure GPU memory and utilisation per block from NVML (#109)\n\n* Measure GPU memory and utilisation per block from NVML\n\nWith resource tracking on, the block profiler samples NVML in the process\nthat runs the block: a background thread reads every 100 ms while a block\nis in flight, and the finishing thread takes one more reading. The peak\nmemory of the process goes to gpu_mem_bytes and the mean utilisation of\nthe devices it is on to gpu_util_pct. Both slots existed in the tracking\nstore and were always 0 and NaN; they keep those values when nothing is\nmeasured.\n\nThe task report gains blocks.gpu_mem and blocks.gpu_util over the blocks\nthat had a reading, and the panel prints them when there are any.\n\nNVML is loaded at run time on Linux through nvml-wrapper.\n\nCloses #108\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\n\n* Sample the GPU only for tasks that set uses_gpu\n\nGPU sampling is opt-in per task. Task(uses_gpu=True) rides to the workers\nin the worker context, as resource_tracking does, and\ndaisy.profile_block(block, gpu=True) asks for a hand-scoped measurement.\nA task without the flag never opens NVML and is measured as before.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\n\n* Remove a committed coverage data file; ignore .coverage.*\n\nA data file from a local parallel coverage run was added by mistake in\n0c820ea. Coverage's subprocess patch writes one `.coverage.<host>.<pid>.<random>`\nfile per worker process, and .gitignore covered only the combined\n`.coverage`.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\n\n* Put Task's uses_gpu parameter last, after skip_mask\n\nIt had been inserted after resource_tracking, which shifted requires,\nmax_worker_restarts and skip_mask by one for a caller of daisy.v2.Task\n(or daisy._daisy.Task) passing them by position: such a call raised\nTypeError. The top-level daisy.Task forwards max_workers by keyword and\nso never took these by position. Adds a test of the positional call.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\n\n* RUN_STATS: drop the superseded GPU section; say what the NVML dependency is\n\nThe section \"GPU is reserved, not faked\" described the slots as always\nNaN / 0 and contradicted the section above it. The NVIDIA library is\nopened with dlopen at run time and is not needed to build or install;\nthe nvml-wrapper crate is a build dependency on Linux, which the text\nand the changelog entry denied.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\n\n* Read the GPU for a block that creates the process's first context\n\nBetween two scans of all devices, a reading asked only the devices the\nprocess was found on at the last scan. When that scan found it on none,\nthe list was empty: a block that created the GPU context after the scan\nand finished before the next one was due recorded 0 and NaN while the\nprocess held GPU memory. A process on no device is now looked for on all\ndevices at every reading, which costs one scan per block until it is\nfound. The scan bookkeeping moves out of the NVML module, behind a\nDevices trait, so tests can drive it without a GPU.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\n\n* Test that worker processes pass the task's uses_gpu to the profiler\n\nThe tests with a substituted reading ran in serial mode only, so the\ncall in Client.acquire_block, which every subprocess and cluster worker\ngoes through, could drop uses_gpu and nothing failed. A 0-argument\nworker function runs in its own process: it substitutes that process's\nreader and then runs the documented Client loop, once for a task with\nuses_gpu and once for one without. No hook in the package is needed.\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\n\n* Type-check the positional Task test: skip_mask may be None to the checker\n\nCo-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>\n\n---------\n\nCo-authored-by: Claude Fable 5.2 <noreply@anthropic.com>",
+          "timestamp": "2026-12-09T18:37:38Z",
+          "url": "https://github.com/funkelab/daisy/commit/b40cbec5548381ebe3d128234a64a8dc504aaf65"
+        },
+        "date": 1796841827836,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "import daisy (cold)",
+            "value": 42.883,
+            "range": "± 0.227",
+            "unit": "ms",
+            "extra": "interpreter startup 8.3 ms subtracted; n=10"
+          },
+          {
+            "name": "pytest wall time",
+            "value": 48.717,
             "unit": "s",
             "extra": "`uv run pytest` in the tests job"
           }
