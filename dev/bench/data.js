@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796841830341,
+  "lastUpdate": 1796842503974,
   "repoUrl": "https://github.com/funkelab/daisy",
   "entries": {
     "daisy": [
@@ -383,6 +383,41 @@ window.BENCHMARK_DATA = {
           {
             "name": "pytest wall time",
             "value": 48.717,
+            "unit": "s",
+            "extra": "`uv run pytest` in the tests job"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "William Patton",
+            "username": "pattonw",
+            "email": "pattonw@hhmi.org"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "54b3ac022ee5c03c544e5c216a440a32244d65d3",
+          "message": "Bump version to 2.0.3 (#111)\n\nMove the changelog entry added since v2.0.2 (GPU memory and utilisation\nper block) into a 2.0.3 section and add its comparison link.\n\nCo-authored-by: Claude Fable 5.2 <noreply@anthropic.com>",
+          "timestamp": "2026-12-09T18:49:21Z",
+          "url": "https://github.com/funkelab/daisy/commit/54b3ac022ee5c03c544e5c216a440a32244d65d3"
+        },
+        "date": 1796842501859,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "import daisy (cold)",
+            "value": 56.361,
+            "range": "± 0.547",
+            "unit": "ms",
+            "extra": "interpreter startup 10.6 ms subtracted; n=10"
+          },
+          {
+            "name": "pytest wall time",
+            "value": 56.625,
             "unit": "s",
             "extra": "`uv run pytest` in the tests job"
           }
