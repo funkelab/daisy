@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795623439705,
+  "lastUpdate": 1796841726372,
   "repoUrl": "https://github.com/funkelab/daisy",
   "entries": {
     "daisy": [
@@ -313,6 +313,41 @@ window.BENCHMARK_DATA = {
           {
             "name": "pytest wall time",
             "value": 60.548,
+            "unit": "s",
+            "extra": "`uv run pytest` in the tests job"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "github-actions[bot]",
+            "username": "github-actions[bot]",
+            "email": "41898282+github-actions[bot]@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "86c76b1435fef54c01751067b93501ce56930e0a",
+          "message": "Upgrade uv.lock (#107)\n\nCo-authored-by: pattonw <14844826+pattonw@users.noreply.github.com>",
+          "timestamp": "2026-12-09T18:37:24Z",
+          "url": "https://github.com/funkelab/daisy/commit/86c76b1435fef54c01751067b93501ce56930e0a"
+        },
+        "date": 1796841723358,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "import daisy (cold)",
+            "value": 43.266,
+            "range": "± 0.452",
+            "unit": "ms",
+            "extra": "interpreter startup 8.9 ms subtracted; n=10"
+          },
+          {
+            "name": "pytest wall time",
+            "value": 48.427,
             "unit": "s",
             "extra": "`uv run pytest` in the tests job"
           }
