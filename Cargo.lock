@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "daisy-core"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "bincode",
  "libc",
@@ -88,7 +88,7 @@ dependencies = [
 
 [[package]]
 name = "daisy-py"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "daisy-core",
  "libc",
