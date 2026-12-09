@@ -79,7 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no device (including a worker in its own pid namespace). The task
   report gains `blocks.gpu_mem` and `blocks.gpu_util`, over the blocks that
   had a reading, and the Resource Utilization panel prints them when there
-  are any. NVML is loaded at run time and is not a dependency (#108).
+  are any. The NVIDIA library is opened at run time and is not needed to
+  build or install daisy; the `nvml-wrapper` crate that opens it is a build
+  dependency on Linux (#108).
 
 - **Per-worker time tracking and the run report.** Every run now produces
   a `daisy.RunReport` (`Server.last_report`, and `daisy_run_report` on the

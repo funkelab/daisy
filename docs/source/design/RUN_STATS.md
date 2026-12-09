@@ -124,20 +124,16 @@ the driver does nothing.
   namespace (Docker's default) matches nothing and is not measured; one
   that shares the host's pid namespace (Apptainer's default,
   `docker run --pid=host`) is.
-- NVML is loaded at run time (`libnvidia-ml.so.1`, Linux only) and is not a
-  build or install dependency. Opening it costs about 30 ms once per worker
-  process of a `uses_gpu` task on a machine with a GPU. All devices are scanned for the process
+- The NVIDIA library (`libnvidia-ml.so.1`) is not needed to build or
+  install daisy: it is opened at run time, on Linux only, the first time a
+  process samples, and a machine without it records 0 and NaN. The Rust
+  bindings that open it (the `nvml-wrapper` crate) are a build dependency
+  of `daisy-core` on Linux. Opening the library costs about 30 ms once per
+  worker process of a `uses_gpu` task on a machine with a GPU. All devices
+  are scanned for the process
   at most once per 100 ms; between scans a block's final reading asks only
   the devices the process was found on, and costs nothing for a process on
   none.
-
-### GPU is reserved, not faked
-
-The schema slots exist so that adding NVML later cannot change the on-disk
-layout, and they are written as NaN / 0 — never as a plausible-looking zero
-a reader might mistake for a measurement. Populating them needs a sampling
-loop (GPU utilisation is an instantaneous reading, not a counter) plus an
-NVML dependency.
 
 ## Where it is written
 
